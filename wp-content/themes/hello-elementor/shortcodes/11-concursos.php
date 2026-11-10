@@ -40,6 +40,10 @@ function shortcode_fisica_concurso_dfnae() {
 			<h3>RESULTADO PRELIMINAR DA ANÁLISE CURRICULAR</h3>
 			<a class="fisica-concurso-sidebar__button" href="<?php echo esc_url( fisica_site_url( '/wp-content/uploads/2026/11/ATA-ProcessoSimplificado-RPAC-Edital_01-2026_v1_assinado_assinado_assinado_assinado.pdf' ) ); ?>">Resultado</a>
 		</div>
+		<div class="fisica-concurso-sidebar__documents">
+			<h3>RESULTADO FINAL</h3>
+			<a class="fisica-concurso-sidebar__button" href="<?php echo esc_url( fisica_site_url( '/wp-content/uploads/2026/11/ATA_Resultado_Final_ProfSubstituto_DFNAE_2026_v1_assinado_assinado_assinado_assinado.pdf' ) ); ?>" target="_blank" rel="noopener noreferrer">Resultado Final</a>
+		</div>
 	</section>
 	<?php
 	return (string) ob_get_clean();

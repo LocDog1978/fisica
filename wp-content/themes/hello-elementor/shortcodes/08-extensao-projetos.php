@@ -727,6 +727,15 @@ if ( ! function_exists( 'shortcode_extensao_projetos_excel' ) ) {
 					background: rgba(0, 0, 0, 0.18);
 				}
 
+				.fisica-extensao-page .quadrado-servico__indice {
+					visibility: hidden;
+				}
+
+				.fisica-extensao-page .quadrado-servico::before {
+					background: rgba(0, 0, 0, 0.20);
+					opacity: 1;
+				}
+
 				@media (max-width: 1024px) {
 					.fisica-extensao-page .grid-quadrados-servicos {
 						grid-template-columns: repeat(2, minmax(0, 1fr));
