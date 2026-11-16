@@ -1,0 +1,49 @@
+.fisica-avisos {
+    font-family: var(--fisica-font);
+}
+
+.fisica-avisos .fisica-detail-page__wrap {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.fisica-avisos .fisica-avisos-card {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-top: 4px solid var(--fisica-primary);
+}
+
+.fisica-avisos .fisica-avisos-card__header {
+    padding: clamp(22px, 3vw, 32px);
+    background: var(--fisica-card-strong);
+    border-bottom: 1px solid var(--fisica-border);
+}
+
+.fisica-avisos .fisica-avisos-card__header h2 {
+    margin: 0;
+    color: var(--fisica-primary-strong);
+    font-family: inherit;
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 750;
+    line-height: 1.25;
+    text-wrap: balance;
+}
+
+.fisica-avisos .fisica-avisos-card__document {
+    margin: 0;
+    padding: clamp(16px, 3vw, 32px);
+}
+
+.fisica-avisos .fisica-avisos-card__image-link {
+    display: block;
+    max-width: 760px;
+    margin: 0 auto;
+    border: 1px solid var(--fisica-border);
+    border-radius: 12px;
+}
+
+.fisica-avisos .fisica-avisos-card__image-link img {
+    display: block;
+    width: 100%;
+    height: auto;
+}

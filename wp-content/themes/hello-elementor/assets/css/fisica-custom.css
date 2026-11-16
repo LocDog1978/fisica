@@ -4208,3 +4208,138 @@ figcaption.wp-element-caption,
         max-width: 132px;
     }
 }
+
+/* Efeitos visuais restritos ao menu principal e aos seus submenus. */
+header#masthead {
+    /* Compensa o clareamento sobre o fundo claro para preservar a aparencia do azul original. */
+    background: linear-gradient(180deg, rgba(0, 20, 56, 0.86) 0%, rgba(0, 45, 92, 0.86) 100%) !important;
+    box-shadow: 0 6px 16px -4px rgba(12, 41, 66, 0.14),
+                0 20px 44px -8px rgba(12, 41, 66, 0.22) !important;
+}
+
+#masthead > .elementor-25,
+#masthead .elementor-element-fisheader2,
+#masthead .elementor-element-fisheader2 > .e-con-inner {
+    background: transparent !important;
+}
+
+#masthead .elementor-element-fismenunav2 .sub-menu,
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown,
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown-expandible {
+    background-color: rgba(22, 60, 93, 0.78) !important;
+}
+
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown .menu-item a.hfe-menu-item,
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown .menu-item a.hfe-sub-menu-item,
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown-expandible .menu-item a.hfe-menu-item,
+#masthead .elementor-element-fismenunav2 nav.hfe-dropdown-expandible .menu-item a.hfe-sub-menu-item {
+    background-color: transparent !important;
+}
+
+#masthead .elementor-element-fismenunav2 .hfe-pointer__underline a.hfe-menu-item::after {
+    content: none;
+}
+
+#masthead .elementor-element-fismenunav2 .fisica-menu-label {
+    display: inline-block;
+    transform-origin: center;
+    transition: transform 180ms ease;
+    pointer-events: none;
+}
+
+#masthead .elementor-element-fismenunav2 a:focus-visible,
+#masthead .elementor-element-fismenunav2 .hfe-has-submenu-container:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    #masthead .elementor-element-fismenunav2 a:hover > .fisica-menu-label {
+        transform: scale(1.04);
+    }
+}
+
+@media (min-width: 1025px) {
+    #masthead .elementor-element-fismenunav2 .sub-menu {
+        background-color: transparent !important;
+        box-shadow: 0 6px 16px -4px rgba(12, 41, 66, 0.14),
+                    0 20px 44px -8px rgba(12, 41, 66, 0.22);
+    }
+
+    #masthead .elementor-element-fismenunav2 .sub-menu::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        background-color: rgba(22, 60, 93, 0.78);
+        pointer-events: none;
+    }
+}
+
+@media (max-width: 1024px) {
+    /* Um unico fundo translucido cobre todos os niveis do menu recolhido. */
+    #masthead .elementor-element-fismenunav2 nav .sub-menu {
+        background-color: transparent !important;
+    }
+
+    /* A camada externa acompanha o menu sem interferir na sua rolagem. */
+    #masthead .elementor-element-fismenunav2::before,
+    #masthead .elementor-element-fismenunav2::after {
+        content: "";
+        position: absolute;
+        left: var(--fisica-submenu-backdrop-left, 0px);
+        top: var(--fisica-submenu-backdrop-top, 0px);
+        width: var(--fisica-submenu-backdrop-width, 0px);
+        height: var(--fisica-submenu-backdrop-height, 0px);
+        z-index: 9998;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 180ms ease, visibility 180ms ease;
+    }
+
+    #masthead .elementor-element-fismenunav2::after {
+        box-shadow: 0 6px 16px -4px rgba(12, 41, 66, 0.14),
+                    0 20px 44px -8px rgba(12, 41, 66, 0.22);
+    }
+
+    #masthead .elementor-element-fismenunav2:has(nav.menu-is-active)::before,
+    #masthead .elementor-element-fismenunav2:has(nav.menu-is-active)::after {
+        opacity: 1;
+        visibility: visible;
+    }
+}
+
+@supports ((backdrop-filter: blur(5px)) or (-webkit-backdrop-filter: blur(5px))) {
+    /* O filtro fica na camada de fundo, sem afetar texto ou submenus descendentes. */
+    #masthead .elementor-element-fismenunav2 .sub-menu::before,
+    #masthead .elementor-element-fismenunav2::before {
+        -webkit-backdrop-filter: blur(5px);
+        backdrop-filter: blur(5px);
+    }
+
+    @media (max-width: 1024px) {
+        #masthead .elementor-element-fismenunav2::before {
+            left: calc(var(--fisica-submenu-backdrop-left, 0px) - 20px);
+            top: calc(var(--fisica-submenu-backdrop-top, 0px) - 20px);
+            width: calc(var(--fisica-submenu-backdrop-width, 0px) + 40px);
+            height: calc(var(--fisica-submenu-backdrop-height, 0px) + 40px);
+            -webkit-mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent),
+                                linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+            mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent),
+                        linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+            -webkit-mask-composite: source-in;
+            mask-composite: intersect;
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #masthead .elementor-element-fismenunav2 .fisica-menu-label,
+    #masthead .elementor-element-fismenunav2 .sub-menu,
+    #masthead .elementor-element-fismenunav2::before,
+    #masthead .elementor-element-fismenunav2::after {
+        transition: none;
+    }
+}

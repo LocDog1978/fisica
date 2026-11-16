@@ -401,3 +401,66 @@
 		initInstituteTimeline();
 	}
 }() );
+
+( function() {
+	function initSubmenuBackdrop() {
+		var widget = document.querySelector( '#masthead .elementor-element-fismenunav2' );
+		var nav = widget && widget.querySelector( 'nav.hfe-nav-menu__layout-horizontal' );
+
+		if ( ! nav ) {
+			return;
+		}
+
+		// Isola o texto para ampliar somente a legenda, mantendo links e setas intactos.
+		nav.querySelectorAll( 'a.hfe-menu-item, a.hfe-sub-menu-item' ).forEach( function( link ) {
+			Array.from( link.childNodes ).forEach( function( node ) {
+				if ( node.nodeType !== Node.TEXT_NODE || ! node.textContent.trim() ) {
+					return;
+				}
+				var label = document.createElement( 'span' );
+				label.className = 'fisica-menu-label';
+				link.insertBefore( label, node );
+				label.appendChild( node );
+			} );
+		} );
+
+		if ( ! window.CSS || ! CSS.supports( 'selector(:has(*))' ) ) {
+			return;
+		}
+
+		var pending = false;
+
+		// Apenas acompanha a geometria nativa; não controla a abertura do menu.
+		function updateBackdrop() {
+			if ( pending ) {
+				return;
+			}
+			pending = true;
+			window.requestAnimationFrame( function() {
+				pending = false;
+				if ( window.innerWidth > 1024 || ! nav.classList.contains( 'menu-is-active' ) ) {
+					return;
+				}
+				var menuBounds = nav.getBoundingClientRect();
+				var widgetBounds = widget.getBoundingClientRect();
+				widget.style.setProperty( '--fisica-submenu-backdrop-left', ( menuBounds.left - widgetBounds.left ) + 'px' );
+				widget.style.setProperty( '--fisica-submenu-backdrop-top', ( menuBounds.top - widgetBounds.top ) + 'px' );
+				widget.style.setProperty( '--fisica-submenu-backdrop-width', menuBounds.width + 'px' );
+				widget.style.setProperty( '--fisica-submenu-backdrop-height', menuBounds.height + 'px' );
+			} );
+		}
+
+		new MutationObserver( updateBackdrop ).observe( nav, { attributes: true, subtree: true, attributeFilter: [ 'class', 'style' ] } );
+		if ( window.ResizeObserver ) {
+			new ResizeObserver( updateBackdrop ).observe( nav );
+		}
+		window.addEventListener( 'resize', updateBackdrop );
+		updateBackdrop();
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', initSubmenuBackdrop );
+	} else {
+		initSubmenuBackdrop();
+	}
+}() );
