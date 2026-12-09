@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Testes do quadro de horários</title>
+<style>body{margin:0;--fisica-primary:#17365d}iframe{border:0;display:block;height:900px}</style>
+<body><pre id="report">RUNNING</pre>
+<script>
+if (!location.search.includes('frame=1')) {
+    const reports = [];
+    window.addEventListener('message', event => {
+        if (event.data?.suite !== 'horarios') return;
+        reports.push(event.data);
+        if (reports.length === 3) {
+            document.querySelector('#report').textContent = JSON.stringify({result: reports.every(r => r.result === 'PASS') ? 'PASS' : 'FAIL', reports}, null, 2);
+            document.title = reports.every(r => r.result === 'PASS') ? 'PASS' : 'FAIL';
+        }
+    });
+    for (const width of [1440, 768, 390]) {
+        const frame = document.createElement('iframe');
+        frame.width = width;
+        frame.src = location.pathname + '?frame=1';
+        document.body.append(frame);
+    }
+} else {
+    document.querySelector('#report').remove();
+    document.write(`<link rel="stylesheet" href="../../wp-content/themes/hello-elementor/assets/css/fisica-horarios-interativos.css">
+    <section class="fisica-horarios" data-fisica-horarios data-source="http://localhost/fisica/?rest_route=/fisica/v1/horarios" aria-busy="true">
+    <script type="application/json" data-horarios-snapshot>{}<\/script>
+    <div class="horarios-header"><h1>Horários das Disciplinas</h1><p data-horarios-subtitle></p></div>
+    <div class="wrap"><section class="panel"><div class="filters">
+    <div><label>Buscar disciplina, professor ou sala</label><input data-horarios-control="q"></div>
+    <div><label>Período / grupo</label><select data-horarios-control="periodo"><option value="">Todos os períodos e grupos</option></select></div>
+    <div><label>Dia da semana</label><select data-horarios-control="dia"></select></div>
+    <div><label>Turno</label><select data-horarios-control="turno"><option value="">Todos os turnos</option><option value="M">Manhã</option><option value="T">Tarde</option><option value="N">Noite</option></select></div>
+    </div><div class="clear-row"><button data-horarios-clear class="clear">Limpar filtros</button></div></section>
+    <section class="panel"><div class="toolbar"><div class="tabs"><button class="active">Grade semanal</button></div><span class="count" data-horarios-count></span></div><div data-horarios-results></div></section>
+    <p class="footer" data-horarios-status></p></div></section>`);
+    window.testLessons = [
+        {id:'a', periodo:'Grupo A', dia:0, inicio:'07:00', fim:'07:50', slot:'M1', disciplina:'Física', turma:'1', professor:'Professor A', sala:'Sala A'},
+        {id:'b', periodo:'Grupo A', dia:0, inicio:'07:00', fim:'07:50', slot:'M1', disciplina:'Física', turma:'2', professor:'Professor B', sala:'Sala B'},
+        {id:'c', periodo:'Grupo A', dia:0, inicio:'12:30', fim:'13:20', slot:'T1', disciplina:'Física Lab.', turma:'3', professor:'Professor C', sala:'Lab C'}
+    ];
+    window.testSnapshot = {lessons: testLessons, version:'v1', semestre:'2026/2', stale:false};
+    window.testRequests = 0;
+    window.testMode = 'valid';
+    window.fetch = async () => {
+        testRequests++;
+        if (testMode === 'network') throw new Error('Simulated outage');
+        if (testMode === 'pending') return new Promise(resolve => { window.resolvePending = resolve; });
+        return {ok: testMode !== 'http', json: async () => structuredClone(testSnapshot)};
+    };
+    window.setInterval = (callback, interval) => { window.poll = callback; window.pollInterval = interval; return 1; };
+    document.write('<script src="../../wp-content/themes/hello-elementor/assets/js/fisica-horarios-interativos.js"><\/script>');
+    document.write('<script src="horarios-browser.js"><\/script>');
+}
+</script></body></html>
