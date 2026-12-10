@@ -3,7 +3,9 @@
 <style>body{margin:0;--fisica-primary:#17365d}iframe{border:0;display:block;height:900px}</style>
 <body><pre id="report">RUNNING</pre>
 <script>
-if (!location.search.includes('frame=1')) {
+if (new URLSearchParams(location.search).has('live')) {
+    document.write('<script src="horarios-browser.js"><\/script>');
+} else if (!location.search.includes('frame=1')) {
     const reports = [];
     window.addEventListener('message', event => {
         if (event.data?.suite !== 'horarios') return;

@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class Fisica_Horarios_Sheets {
-	const SOURCE = 'https://docs.google.com/spreadsheets/d/1buaxPsdWUCCfy7bFeWKP3UtI6fDviGYcNRl2GEngn2U/export?format=xlsx&gid=127475738';
+	const SOURCE = 'https://docs.google.com/spreadsheets/d/1buaxPsdWUCCfy7bFeWKP3UtI6fDviGYcNRl2GEngn2U/export?format=xlsx';
 	const LINK = 'https://docs.google.com/spreadsheets/d/1buaxPsdWUCCfy7bFeWKP3UtI6fDviGYcNRl2GEngn2U/edit?gid=127475738#gid=127475738';
 	const CACHE = 'fisica_horarios_sheets_127475738_v1';
 	const INTERVAL = 30;
@@ -22,7 +22,7 @@ class Fisica_Horarios_Sheets {
 		foreach ( $list as $entry ) {
 			$size += $entry['size'];
 		}
-		if ( $size > 20 * 1024 * 1024 ) {
+		if ( $size > 32 * 1024 * 1024 ) {
 			return new WP_Error( 'horarios_size', 'Exportação excedeu o limite de leitura.' );
 		}
 		$files = $zip->extract( PCLZIP_OPT_EXTRACT_AS_STRING, PCLZIP_OPT_BY_PREG, '~^xl/(workbook\.xml|_rels/workbook\.xml\.rels|sharedStrings\.xml|worksheets/[^/]+\.xml)$~' );
@@ -69,26 +69,17 @@ class Fisica_Horarios_Sheets {
 		return [ $column, (int) $match[2] ];
 	}
 
-	/** Keep coordinates and real merge ranges; never fill arbitrary blank cells. */
+	/** Discover requested timetable categories by tab name on every complete export. */
+	private static function requested_tab( $name ) {
+		return (bool) preg_match( '/^(?:\d+\s*[º°o]?\s*periodo(?:\s+.*)?|eletivas(?:[-_\s].*)?|eng(?:[-_\s].*)?|qui_eng|mat_com|geo_oce_bio)$/u', self::key( $name ) );
+	}
+
 	public static function parse_parts( $parts ) {
 		try {
 			$book = self::xml( $parts['xl/workbook.xml'] ?? null );
 			$rels = self::xml( $parts['xl/_rels/workbook.xml.rels'] ?? null );
-			if ( ! $book || ! $rels || count( $book->sheets->sheet ) !== 1 ) {
-				throw new RuntimeException( 'A exportação deve conter somente a aba solicitada (gid 127475738).' );
-			}
-			$tab = $book->sheets->sheet[0];
-			$id = (string) $tab->attributes( 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' )['id'];
-			$target = '';
-			foreach ( $rels->Relationship as $rel ) {
-				if ( (string) $rel['Id'] === $id ) {
-					$target = (string) $rel['Target'];
-				}
-			}
-			$sheet_path = strpos( $target, '/' ) === 0 ? ltrim( $target, '/' ) : 'xl/' . $target;
-			$sheet = self::xml( $parts[ $sheet_path ] ?? null );
-			if ( ! $sheet ) {
-				throw new RuntimeException( 'Aba ausente ou XML incompleto.' );
+			if ( ! $book || ! $rels || ! count( $book->sheets->sheet ) ) {
+				throw new RuntimeException( 'Exportação sem a relação completa de abas.' );
 			}
 			$strings = [];
 			if ( isset( $parts['xl/sharedStrings.xml'] ) ) {
@@ -101,6 +92,56 @@ class Fisica_Horarios_Sheets {
 					$strings[] = implode( '', array_map( 'strval', $si->xpath( './/s:t' ) ) );
 				}
 			}
+			$result = [ 'lessons' => [], 'periodo' => '', 'semestre' => '', 'slots' => [], 'slots_por_periodo' => [], 'inconsistencias' => [], 'abas' => [] ];
+			foreach ( $book->sheets->sheet as $tab ) {
+				$period = (string) $tab['name'];
+				if ( ! self::requested_tab( $period ) ) {
+					continue;
+				}
+				try {
+					if ( isset( $result['slots_por_periodo'][ $period ] ) ) {
+						throw new RuntimeException( 'Nome de aba repetido.' );
+					}
+					$id = (string) $tab->attributes( 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' )['id'];
+					$target = '';
+					foreach ( $rels->Relationship as $rel ) {
+						if ( (string) $rel['Id'] === $id ) {
+							$target = (string) $rel['Target'];
+						}
+					}
+					$sheet_path = strpos( $target, '/' ) === 0 ? ltrim( $target, '/' ) : 'xl/' . $target;
+					$sheet = self::xml( $parts[ $sheet_path ] ?? null );
+					if ( ! $sheet ) {
+						throw new RuntimeException( 'Aba ausente ou XML incompleto.' );
+					}
+					$parsed = self::parse_sheet( $sheet, $strings, $period );
+					if ( $result['semestre'] && $result['semestre'] !== $parsed['semestre'] ) {
+						throw new RuntimeException( 'Semestre diferente das demais abas de horários.' );
+					}
+					$result['semestre'] = $parsed['semestre'];
+					$result['lessons'] = array_merge( $result['lessons'], $parsed['lessons'] );
+					$result['slots_por_periodo'][ $period ] = $parsed['slots'];
+					foreach ( $parsed['inconsistencias'] as $issue ) {
+						$result['inconsistencias'][] = array_merge( $issue, [ 'aba' => $period ] );
+					}
+					$result['abas'][] = [ 'nome' => $period, 'ocorrencias' => count( $parsed['lessons'] ) ];
+				} catch ( Throwable $error ) {
+					throw new RuntimeException( $period . ': ' . $error->getMessage() );
+				}
+			}
+			if ( ! $result['abas'] ) {
+				throw new RuntimeException( 'Nenhuma aba dos períodos ou categorias solicitados foi encontrada.' );
+			}
+			$result['slots'] = reset( $result['slots_por_periodo'] );
+			$result['periodo'] = count( $result['abas'] ) === 1 ? $result['abas'][0]['nome'] : '';
+			return $result;
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'horarios_structure', $error->getMessage() );
+		}
+	}
+
+	/** Keep coordinates and real merge ranges; never fill arbitrary blank cells. */
+	private static function parse_sheet( $sheet, $strings, $period ) {
 			$cells = [];
 			foreach ( $sheet->sheetData->row as $row ) {
 				foreach ( $row->c as $cell ) {
@@ -131,10 +172,7 @@ class Fisica_Horarios_Sheets {
 				$merges[ $start ] = self::position( $end );
 			}
 			ksort( $cells );
-			return self::parse_grid( $cells, $merges, (string) $tab['name'] );
-		} catch ( Throwable $error ) {
-			return new WP_Error( 'horarios_structure', $error->getMessage() );
-		}
+			return self::parse_grid( $cells, $merges, $period );
 	}
 
 	private static function parse_grid( $cells, $merges, $period ) {
@@ -187,11 +225,18 @@ class Fisica_Horarios_Sheets {
 		if ( ! $bands ) {
 			throw new RuntimeException( 'Nenhum bloco de horário válido.' );
 		}
+		$sequence = $bands;
+		usort( $sequence, fn( $a, $b ) => strcmp( $a['inicio'], $b['inicio'] ) );
+		foreach ( $sequence as $index => $band ) {
+			if ( $index && $sequence[ $index - 1 ]['fim'] > $band['inicio'] ) {
+				throw new RuntimeException( 'Tempos oficiais sobrepostos na coluna de horários.' );
+			}
+		}
 		// Auxiliary catalog only supplies codes with an unambiguous subject match.
 		$catalog = [];
 		foreach ( $cells as $columns ) {
 			foreach ( $columns as $column => $cell ) {
-				if ( $column > max( array_column( $days, 'end' ) ) && preg_match( '/^(.+?)\s*\(((?:FIS|CAP)\s*\d+\s*-\s*\d+)\)$/su', $cell['value'], $match ) ) {
+				if ( $column > max( array_column( $days, 'end' ) ) && preg_match( '/^(.+?)\s*\(([A-Z]{2,}\s*\d+\s*-\s*\d+)\)$/su', $cell['value'], $match ) ) {
 					$catalog[ self::key( $match[1] ) ][ preg_replace( '/\s+/', '', $match[2] ) ] = $match[2];
 				}
 			}
@@ -232,6 +277,11 @@ class Fisica_Horarios_Sheets {
 					if ( $subject === '' ) {
 						throw new RuntimeException( 'Disciplina vazia na linha ' . $row );
 					}
+					$explicit_code = '';
+					if ( preg_match( '/^(.+?)\s*\(([A-Z]{2,}\s*\d+\s*-\s*\d+)\)$/su', $subject, $match ) ) {
+						$subject = self::plain( $match[1] );
+						$explicit_code = $match[2];
+					}
 					if ( preg_match( '/(?:^|\n)Data:\s*(\d{2}\/\d{2}\/\d{4})(?:\n|$)/iu', $notes, $match ) ) {
 						$date = $match[1];
 						list( $d, $m, $y ) = array_map( 'intval', explode( '/', $date ) );
@@ -242,12 +292,25 @@ class Fisica_Horarios_Sheets {
 					}
 					$base = self::key( preg_replace( '/\s+(?:Teo\.|Lab\.)$/iu', '', $subject ) );
 					$codes = $catalog[ $base ] ?? [];
+					// A shared cell can explicitly list more than one catalog subject.
+					$shared_codes = [];
+					$subject_lines = array_values( array_filter( array_map( 'trim', explode( "\n", $subject ) ), 'strlen' ) );
+					if ( ! $codes && count( $subject_lines ) > 1 ) {
+						foreach ( $subject_lines as $line ) {
+							$line_codes = $catalog[ self::key( preg_replace( '/\s+(?:Teo\.|Lab\.)$/iu', '', $line ) ) ] ?? [];
+							if ( count( $line_codes ) !== 1 ) {
+								$shared_codes = [];
+								break;
+							}
+							$shared_codes[] = reset( $line_codes );
+						}
+					}
 					$ref = $cells[ $row ][ $column + 1 ]['ref'];
 					$lesson = [
 						'periodo' => $period, 'dia' => $day['day'], 'inicio' => $band['inicio'], 'fim' => $band['fim'],
 						'slot' => $band['slot'], 'disciplina' => preg_replace( '/\s+/u', ' ', $subject ),
 						'turma' => $group, 'sala' => $room, 'professor' => implode( ' / ', $teachers ),
-						'codigo' => count( $codes ) === 1 ? reset( $codes ) : '', 'data' => $date,
+						'codigo' => $explicit_code !== '' ? $explicit_code : ( count( $codes ) === 1 ? reset( $codes ) : implode( ' / ', array_unique( $shared_codes ) ) ), 'data' => $date,
 						'observacoes' => $notes, 'original' => $title, 'origem' => $ref,
 					];
 					// Include every field plus a multiplicity counter: even identical entries survive.
@@ -273,7 +336,27 @@ class Fisica_Horarios_Sheets {
 				}
 			}
 		}
-		return [ 'lessons' => $lessons, 'periodo' => $period, 'semestre' => $semester ];
+		$issues = [];
+		// Room changes must not conceal conflicts for the same explicitly identified class.
+		$classes = [];
+		foreach ( $lessons as $lesson ) {
+			if ( $lesson['turma'] === '' ) {
+				continue;
+			}
+			$key = wp_json_encode( [ self::key( $lesson['disciplina'] ), preg_replace( '/\s+/', '', $lesson['codigo'] ), $lesson['turma'], $lesson['dia'], $lesson['data'] ] );
+			foreach ( $classes[ $key ] ?? [] as $previous ) {
+				if ( $lesson['inicio'] < $previous['fim'] && $previous['inicio'] < $lesson['fim'] ) {
+					$issues[] = [ 'tipo' => 'sobreposicao', 'ocorrencias' => [ $previous['id'], $lesson['id'] ], 'celulas' => [ $previous['origem'], $lesson['origem'] ] ];
+				}
+			}
+			$classes[ $key ][] = $lesson;
+		}
+		return [
+			'lessons' => $lessons, 'periodo' => $period, 'semestre' => $semester,
+			// Includes empty slots, so a missing class never closes a gap in the sequence.
+			'slots' => array_map( fn( $band ) => array_intersect_key( $band, array_flip( [ 'slot', 'inicio', 'fim' ] ) ), $sequence ),
+			'inconsistencias' => $issues,
+		];
 	}
 
 	/** A DB advisory lock prevents concurrent refreshes, including persistent object caches. */
@@ -311,6 +394,9 @@ class Fisica_Horarios_Sheets {
 			$parsed['updated_at'] = $version === ( $cached['version'] ?? '' ) ? $cached['updated_at'] : gmdate( 'c' );
 			$parsed['checked_at'] = gmdate( 'c' );
 			$parsed['stale'] = false;
+			if ( $version !== ( $cached['version'] ?? '' ) && $parsed['inconsistencias'] ) {
+				error_log( '[fisica-horarios] inconsistencias: ' . wp_json_encode( $parsed['inconsistencias'] ) );
+			}
 			// One option row is replaced atomically only after the entire export passes validation.
 			update_option( self::CACHE, $parsed, false );
 			return $parsed;
@@ -327,6 +413,9 @@ class Fisica_Horarios_Sheets {
 
 	private static function failure( $cached, $error ) {
 		error_log( '[fisica-horarios] ' . $error->get_error_code() . ': ' . $error->get_error_message() );
+		if ( $error->get_error_code() !== 'horarios_empty' ) {
+			delete_option( self::CACHE . '_empty' );
+		}
 		if ( isset( $cached['lessons'] ) ) {
 			$cached['stale'] = true;
 			update_option( self::CACHE, $cached, false );

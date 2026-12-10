@@ -1,45 +1,94 @@
 # Sincronização do quadro de horários
 
-Implementação local validada em 09/12/2026. A planilha oficial foi apenas consultada.
+Validação local em 10/12/2026. A planilha oficial foi apenas consultada; não houve publicação em produção.
 
-## Fonte e regras preservadas
+## Fonte e cobertura
 
-- Planilha: https://docs.google.com/spreadsheets/d/1buaxPsdWUCCfy7bFeWKP3UtI6fDviGYcNRl2GEngn2U/edit?gid=127475738#gid=127475738
-- Somente a aba `gid=127475738`, atualmente **6º período**, semestre **2026/2**. Os demais períodos do antigo JSON não pertencem à nova fonte selecionada.
-- A exportação XLSX permite ler os valores, as coordenadas e as 199 mesclagens reais. A grade está em A:U; a tabela auxiliar está em Y:AG. Não se utiliza CSV, que perde as mesclagens.
-- Cada par sala/disciplina sob um cabeçalho de dia gera uma ocorrência por bloco de horário. O professor ocupa a linha seguinte do mesmo bloco. Os limites dos blocos vêm das mesclagens e os horários vêm das células da planilha, sem uma tabela de horários codificada.
-- A grade semanal determina as aulas, salas, professores e turmas; a tabela auxiliar associa códigos por correspondência inequívoca do nome. A tabela auxiliar repete dados da grade e não gera cópias adicionais das aulas.
-- `Turma 1 - 3` permanece como está na fonte. Não se criam três aulas a partir de uma única célula compartilhada. Teoria e laboratório permanecem separados.
-- Na leitura conferida, há **48 ocorrências**, 10 nomes de aula (incluindo teoria/laboratório) e 9 códigos de disciplina. Não há datas específicas nem observações nas aulas da fonte atual; esses valores permanecem vazios.
-- A identidade de cada ocorrência considera todos os seus campos e um contador de multiplicidade. Mesmo duas ocorrências com campos idênticos sobrevivem. A coordenada original fica disponível para auditoria.
-- Mantidos: grade semanal, ordenação por dia/início/disciplina, busca textual, filtros de período/dia/turno, limpeza de filtros, cores, tipografia, componentes e regras responsivas. O CSS original não foi alterado. Códigos e eventuais datas/observações usam os mesmos elementos de texto dos cartões.
+Planilha oficial: https://docs.google.com/spreadsheets/d/1buaxPsdWUCCfy7bFeWKP3UtI6fDviGYcNRl2GEngn2U/edit?gid=127475738#gid=127475738
 
-## Atualização e disponibilidade
+A integração lê a exportação XLSX completa desse documento, sem restringir a leitura ao `gid` do link inicial. A cada sincronização, descobre novamente as abas de períodos (incluindo veteranos), Eletivas, Eng, Qui_Eng, Mat_Com e Geo_Oce_Bio. Não há uma lista estática de aulas no código. Abas de referência, PPGF e listas auxiliares não geram aulas.
 
-- Endpoint público de leitura: `GET /index.php/wp-json/fisica/v1/horarios` (a URL é gerada por `rest_url`, respeitando a configuração do WordPress).
-- O navegador consulta a cada **30 segundos**. Também consulta ao recuperar a conexão e ao retornar à aba. Atualizações mantêm filtros, foco e rolagem horizontal. Há timeout e bloqueio de requisições sobrepostas no navegador.
-- Cache persistente no banco WordPress, em uma opção sem autoload, exclusivo desta planilha/aba. Intervalo mínimo de **30 segundos entre consultas ao Google** compartilhado entre todos os visitantes. Uma trava MySQL/MariaDB `GET_LOCK` evita downloads simultâneos; leitores recebem a última versão válida durante a atualização.
-- A atualização acontece durante o uso do quadro, sem cron, novas publicações ou edição do código. Consulta periódica foi escolhida porque a leitura pública não fornece um webhook de alterações, e a planilha oficial não deve ser modificada para instalar scripts.
-- Exportação completa é validada antes da troca atômica de uma única opção. HTTP de erro, tela de autenticação, arquivo truncado, XML inválido, erros de célula e estrutura ambígua preservam o último quadro válido. Um quadro totalmente vazio precisa de duas leituras completas consecutivas para confirmar a exclusão de todas as aulas.
-- As respostas do endpoint usam `Cache-Control: no-store`; as requisições incluem um parâmetro variável e o navegador usa `cache: no-store`. A versão muda com os dados, permitindo evitar redesenhos quando não houve alteração.
-- Falhas são registradas com `error_log`, prefixo `[fisica-horarios]`, no destino configurado pelo PHP/WordPress. A recuperação é automática. A interface informa quando exibe a versão anterior durante uma falha.
-- A fonte é pública: não há credenciais ou dependências novas. A leitura XLSX usa o PclZip distribuído com o WordPress. O JSON estático antigo permanece no repositório, mas não é carregado nem serve de fallback.
-- Sem uma primeira leitura válida ainda não existe uma versão anterior para exibir; a página informa a espera e tenta novamente automaticamente. Após a primeira sincronização, o cache persiste entre acessos e reinícios.
-- Mudanças incompatíveis na estrutura da grade são rejeitadas e registradas, em vez de adivinhar relações entre células. A reorganização de linhas, blocos e colunas que conserva os cabeçalhos e as mesclagens reconhecíveis foi coberta pelos testes.
+Na conferência, foram identificadas 20 abas solicitadas e 815 ocorrências:
+
+| Aba | Ocorrências |
+|---|---:|
+| 1º período | 54 |
+| 1º período veteranos | 32 |
+| 2º período | 48 |
+| 3º período | 46 |
+| 4º período | 24 |
+| 5º período | 34 |
+| 6º período | 48 |
+| 7º período | 42 |
+| 8º período | 28 |
+| Eletivas-DFT | 25 |
+| Eletivas-DFAT | 25 |
+| Eletivas-DEQ | 24 |
+| Eletivas-DFNAE | 20 |
+| Eng-1 | 55 |
+| Eng-2 | 63 |
+| Eng-3 | 88 |
+| Eng-4 | 28 |
+| Qui_Eng | 33 |
+| Mat_Com | 52 |
+| Geo_Oce_Bio | 46 |
+| **Total** | **815** |
+
+O nome original da aba identifica `periodo` nos registros e no filtro existente. Os valores acima documentam a conferência; não alimentam o quadro.
+
+## Leitura e integridade
+
+- Cabeçalhos de dias e mesclagens determinam dinamicamente a largura da grade, os pares sala/disciplina e as linhas de horário/professor. O catálogo auxiliar pode estar em colunas diferentes em cada aba. Não se presume que a coluna Y seja sempre o catálogo.
+- Foram conferidas as 4.095 mesclagens das abas selecionadas. Dentro das grades, fora dos cabeçalhos, as mesclagens são os pares verticais de linhas de sala/horário esperados; não há mesclagens atravessando múltiplos tempos ou múltiplos pares de disciplinas.
+- Cada célula de aula gera uma ocorrência para seu tempo oficial. Repetições legítimas são preservadas. Os IDs consideram os campos da aula, incluindo o período, e um contador de multiplicidade; coordenadas iguais em abas diferentes não sobrescrevem registros.
+- O catálogo associa códigos somente por correspondência inequívoca do nome, uniformizando espaços, caixa e acentos e reconhecendo os sufixos Teo./Lab. Os prefixos FIS, CAP, IME e QUI presentes na fonte são preservados. Códigos explícitos nas células de Monografia prevalecem sobre nomes ambíguos do catálogo.
+- No 7º período, uma célula compartilhada informa explicitamente Mecânica Quântica I A e Física Quântica em linhas distintas. Os dois códigos correspondentes do catálogo permanecem disponíveis no mesmo registro, sem duplicar seus seis tempos de aula. O texto original continua armazenado para auditoria.
+- Professores, turmas compartilhadas, salas, códigos, datas e observações são preservados conforme a fonte. Não se inventam datas, professores ou divisões de turmas.
+- A validação é integral: uma aba solicitada ausente no arquivo, XML inválido, conteúdo fora dos horários reconhecidos ou erro de estrutura impede a substituição do conjunto inteiro. A exclusão real de uma aba reconhecida na planilha remove somente suas próprias ocorrências na próxima exportação válida.
+
+## Blocos individuais e ordenação preservada
+
+Cada tempo mantém seu cartão individual original. As funções de renderização dos cartões, formação de sequências e ordenação permaneceram iguais às da última correção. Não foram criados componentes ou contadores visuais.
+
+A ordenação identifica sequências com mesmo nome, código, turma, professor, sala, período e dia/data. Dentro da sequência, os tempos ficam em ordem cronológica, imediatamente um após o outro. As sequências são ordenadas por seu primeiro horário. Tempos espaçados formam sequências separadas e seguem a ordem cronológica normal, sem agrupamento forçado.
+
+A consecutividade continua exigindo término igual ao início seguinte ou coincidência exata com tempos oficiais adjacentes, numerados em sequência no mesmo turno. Não existe tolerância em minutos. Os metadados de horários agora são fornecidos por aba em `slots_por_periodo`; o adaptador consulta a definição da respectiva categoria, conservando a regra. As 20 abas atuais informam os mesmos 17 tempos oficiais. Uma futura alteração dos horários de uma categoria não modifica a definição das outras.
+
+As mesmas regras atendem todos os dias, a grade completa e todos os filtros/pesquisas. O filtro de período/grupo recebe automaticamente os nomes das 20 abas. A busca por disciplina/código continua incluindo as ocorrências vinculadas ao código, e os filtros de professor, sala, dia e turno mantêm seu comportamento.
+
+## Sincronização e disponibilidade
+
+- Endpoint público de leitura: `fisica/v1/horarios`, pela URL gerada por `rest_url` do WordPress.
+- O navegador consulta a cada **30 segundos**, ao recuperar a conexão e ao retornar à aba. Pesquisa, filtros, foco e rolagem são preservados.
+- Um único download da planilha completa atende todas as categorias. O cache persistente, sem autoload, é compartilhado entre os visitantes e conserva o intervalo mínimo de 30 segundos entre tentativas. A chave anterior do cache foi mantida para preservar a última leitura válida durante a transição.
+- A trava MySQL/MariaDB `GET_LOCK` evita downloads simultâneos. Somente depois da leitura e validação de todas as abas solicitadas a opção de cache é substituída atomicamente. A falha em uma categoria não produz uma atualização parcial das demais.
+- Falhas de rede, HTTP, arquivo truncado, XML ou estrutura preservam a última versão válida e são registradas com o prefixo `[fisica-horarios]` no log PHP/WordPress. A recuperação é automática. Uma exportação completamente vazia exige duas confirmações consecutivas.
+- Respostas usam `Cache-Control: no-store`; o navegador usa `cache: no-store` e parâmetro variável. A versão reflete o conjunto completo, incluindo os metadados de cada aba.
+- O limite de leitura descompactada foi ampliado de 20 para 32 MiB, pois a exportação completa atual possui 21.000.192 bytes descompactados e ultrapassa o limite anterior. O limite do download continua em 5 MiB; a exportação atual possui aproximadamente 2,6 MiB.
+- A integração usa o PclZip distribuído com o WordPress, sem novas dependências, credenciais ou chaves no frontend. Não instala scripts na planilha oficial. O JSON estático antigo não é carregado nem usado como fallback.
+
+## Divergências da fonte preservadas
+
+Na aba Eletivas-DFAT, duas identificações da grade diferem do catálogo:
+
+- **Ciência e Cultura numa perspectiva histórica e suas implicações para o ensino de ciências**: o catálogo usa “históricas”. Quatro ocorrências mantidas.
+- **Tópicos Especiais de Física BII**: o catálogo usa “Tópicos Especiais de Física B2”. Seis ocorrências mantidas.
+
+Essas dez aulas são exibidas com os nomes, horários, professores e salas originais. O campo de código permanece vazio, pois a associação exigiria presumir uma equivalência entre os nomes. Nenhuma dessas ocorrências foi omitida. A conferência não identificou sobreposições da mesma disciplina/turma dentro de uma aba.
 
 ## Validação executada
 
-- `C:/xampp/php/php.exe custom/tests/horarios-sheets.php tmp-horarios-source.xlsx`: **126 verificações aprovadas**, incluindo conferência independente das 48 ocorrências com os textos originais, dias, turmas, códigos, salas, professores e horários. O argumento opcional é uma exportação XLSX obtida em leitura da fonte oficial; sem ele, os testes simulados são inteiramente locais.
-- `custom/tests/horarios-browser.html`, servido pelo Apache local e executado no Chrome headless: **26 verificações em cada uma das larguras 1440, 768 e 390 px**, totalizando **78**. A fonte HTTP é simulada; a planilha oficial não é modificada.
-- Simulados: alteração de disciplina/turma/professor/sala/horário/dia/data/observação, inclusão, exclusão individual e total, ocorrências idênticas e simultâneas, reposicionamento da grade, cache, concorrência, falha de rede, HTTP 503, HTML no lugar do XLSX, exportação truncada, recuperação e resposta inválida no navegador.
-- Página real local (`?page_id=299`): **48 cartões renderizados**, 48 IDs distintos e endpoint HTTP 200 com dados recebidos do Google Sheets. Segunda leitura real confirmou atualização de `checked_at`. Nenhuma data foi inventada.
-- Verificados: PHP sem erros de sintaxe; filtros e limpeza; foco e seleção preservados durante atualizações; escape de conteúdo da planilha; mesmas regras responsivas, tipografia e cores; ausência de transbordamento da página nas três larguras; CSS inalterado.
-- Nenhuma outra página, menu, cabeçalho, rodapé, carrossel, configuração global ou conteúdo da planilha oficial foi editado. Esta implementação não executa publicação em produção.
+- `C:/xampp/php/php.exe custom/tests/horarios-sheets.php "$env:TEMP/fisica-horarios-all.xlsx" "$env:TEMP/fisica-horarios-all-api.json"`: **1.713 verificações aprovadas**. Inclui auditoria independente das células das 20 abas, todos os campos das 815 ocorrências, códigos explícitos e de catálogo, 4.095 mesclagens, definições de horários por aba e correspondência integral entre a exportação e o endpoint WordPress real.
+- Os testes PHP simulam alterações em todas as categorias, inclusão/exclusão de aulas, inclusão/exclusão/reordenação de abas, variações dos horários oficiais entre categorias, códigos IME/QUI/Monografia, células compartilhadas, falhas, concorrência, atualização atômica e recuperação. Não alteram a planilha nem inicializam o banco WordPress.
+- `custom/tests/horarios-browser.html`: **94 verificações em cada largura 1440, 768 e 390 px**, totalizando **282**. Inclui as regressões da última ordenação e simulações das 20 categorias, atualização de sequências, preservação de filtros/foco/rolagem e definições oficiais de horário específicas de cada categoria.
+- `custom/tests/horarios-browser.html?live=1`: **1.745 verificações por largura**, totalizando **5.235**, na página WordPress real. Confere 815 cartões individuais, campos originais, ordenação, os 20 filtros de período/categoria, códigos individuais e compartilhados, pesquisas e filtros de professor/sala/dia/turno.
+- Endpoint real: 815 ocorrências, 20 abas, semestre 2026/2 e `stale: false`. Conferência direta confirmou que seus registros e metadados correspondem à exportação auditada.
+- Comparação antes/depois confirmou que `orderedCards`, `blocksFor` e `card` permaneceram idênticas nesta ampliação. CSS e shortcode não foram modificados.
+- Nenhuma outra página, menu, cabeçalho, rodapé, carrossel ou conteúdo da planilha oficial foi alterado.
 
-## Arquivos
+## Arquivos desta ampliação
 
-- `wp-content/themes/hello-elementor/includes/class-fisica-horarios-sheets.php`: leitura, validação, cache, trava e endpoint.
-- `wp-content/themes/hello-elementor/shortcodes/12-horarios-interativos.php`: endpoint e última versão válida disponibilizados ao quadro existente.
-- `wp-content/themes/hello-elementor/assets/js/fisica-horarios-interativos.js`: atualização automática e preservação do estado da interface.
-- `custom/tests/horarios-sheets.php`, `custom/tests/horarios-browser.html`, `custom/tests/horarios-browser.js`: regressões e simulações.
-- Este documento: mecanismo, mapeamento e evidências de validação.
+- `wp-content/themes/hello-elementor/includes/class-fisica-horarios-sheets.php`: exportação completa, seleção dinâmica de abas, leitura dos códigos e snapshot agregado.
+- `wp-content/themes/hello-elementor/assets/js/fisica-horarios-interativos.js`: adaptação dos metadados de tempos oficiais por categoria, preservando a lógica de ordenação e renderização.
+- `custom/tests/horarios-sheets.php`, `custom/tests/horarios-workbook.php`, `custom/tests/horarios-browser.js`: simulações e auditoria completa.
+- Este documento: cobertura, regras, divergências da fonte e evidências de validação.

@@ -6,7 +6,9 @@ define( 'DB_NAME', 'offline_test' );
 define( 'PCLZIP_TEMPORARY_DIR', sys_get_temp_dir() . '/' );
 function add_action( ...$args ) {}
 function __( $s ) { return $s; }
-function remove_accents( $s ) { return iconv( 'UTF-8', 'ASCII//TRANSLIT', $s ); }
+function get_locale() { return 'pt_BR'; }
+function wp_is_valid_utf8( $s ) { return preg_match( '//u', $s ) === 1; }
+require_once ABSPATH . 'wp-includes/formatting.php';
 function wp_json_encode( $v ) { return json_encode( $v ); }
 function is_wp_error( $v ) { return $v instanceof WP_Error; }
 function get_option( $k, $d = false ) { return $GLOBALS['options'][ $k ] ?? $d; }
@@ -74,7 +76,7 @@ function parts( $values, $offset = 0, $column_offset = 0 ) {
         $merges .= '<mergeCell ref="' . $merge . '"/>';
     }
     return [
-        'xl/workbook.xml' => '<workbook xmlns="' . $ns . '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Grupo de teste" r:id="s1"/></sheets></workbook>',
+        'xl/workbook.xml' => '<workbook xmlns="' . $ns . '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1º período" r:id="s1"/></sheets></workbook>',
         'xl/_rels/workbook.xml.rels' => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="s1" Target="worksheets/sheet1.xml"/></Relationships>',
         'xl/worksheets/sheet1.xml' => '<worksheet xmlns="' . $ns . '"><sheetData>' . $data . '</sheetData><mergeCells>' . $merges . '</mergeCells></worksheet>',
     ];
@@ -88,6 +90,19 @@ function zip_fixture( $parts ) {
     if ( ! $zip->create( $files ) ) { throw new RuntimeException( $zip->errorInfo() ); }
     $GLOBALS['temporary'][] = $path;
     return $path;
+}
+function workbook_parts( $tabs ) {
+    $result = []; $sheets = ''; $relationships = ''; $index = 0;
+    foreach ( $tabs as $name => $values ) {
+        $index++;
+        $one = parts( $values );
+        $result['xl/worksheets/sheet' . $index . '.xml'] = $one['xl/worksheets/sheet1.xml'];
+        $sheets .= '<sheet name="' . htmlspecialchars( $name, ENT_XML1, 'UTF-8' ) . '" r:id="r' . $index . '"/>';
+        $relationships .= '<Relationship Id="r' . $index . '" Target="/xl/worksheets/sheet' . $index . '.xml"/>';
+    }
+    $result['xl/workbook.xml'] = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' . $sheets . '</sheets></workbook>';
+    $result['xl/_rels/workbook.xml.rels'] = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . $relationships . '</Relationships>';
+    return $result;
 }
 function refresh() {
     update_option( Fisica_Horarios_Sheets::CACHE . '_attempt', 0 );
@@ -108,6 +123,10 @@ try {
     check( $base['lessons'][1]['sala'] === 'Sala B' && $base['lessons'][1]['professor'] === 'Professor B', 'simultaneous class keeps its own room and teacher' );
     check( $base['lessons'][2]['turma'] === '2' && $base['lessons'][2]['slot'] === 'T1', 'laboratory, group and shift' );
     check( $base['lessons'][0]['codigo'] === 'FIS 01-12345' && $base['lessons'][0]['data'] === '', 'catalog code; absent dates stay absent' );
+    check( $base['slots'] === [ [ 'slot' => 'M1', 'inicio' => '07:00', 'fim' => '07:50' ], [ 'slot' => 'T1', 'inicio' => '12:30', 'fim' => '13:20' ] ], 'official slot metadata is read from the grid without an arbitrary gap tolerance' );
+    check( count( $base['inconsistencias'] ) === 1 && $base['inconsistencias'][0]['celulas'] === [ 'C2', 'E2' ], 'overlap for one subject and class across rooms is recorded without deleting either occurrence' );
+    $separate = $values; $separate['E2'] = "Física Teo.\nTurma 2";
+    check( Fisica_Horarios_Sheets::parse_parts( parts( $separate ) )['inconsistencias'] === [], 'simultaneous distinct classes are not reported as an overlap' );
     $reordered = Fisica_Horarios_Sheets::parse_parts( parts( $values, 3 ) );
     check( array_column( $reordered['lessons'], 'id' ) === array_column( $base['lessons'], 'id' ), 'moving the entire grid retains occurrence identity' );
     $reordered = Fisica_Horarios_Sheets::parse_parts( parts( $values, 4, 3 ) );
@@ -166,37 +185,67 @@ try {
     $empty = array_filter( $values, fn( $ref ) => in_array( $ref, [ 'A1', 'B1', 'F1', 'J1', 'N1', 'R1', 'A2', 'A4' ], true ), ARRAY_FILTER_USE_KEY );
     $fixture = zip_fixture( parts( $empty ) );
     check( count( refresh()['lessons'] ) === 3, 'first empty export cannot erase valid classes' );
+    $mode = 'network'; refresh(); $mode = 'valid';
+    check( count( refresh()['lessons'] ) === 3, 'failure between empty exports resets empty-deletion confirmation' );
     check( refresh()['lessons'] === [], 'confirmed complete deletion is accepted on the second export' );
     $invalid = parts( $values ); $invalid['xl/worksheets/sheet1.xml'] = '<worksheet>';
     check( is_wp_error( Fisica_Horarios_Sheets::parse_parts( $invalid ) ), 'incomplete XML rejected' );
     $invalid = $values; $invalid['A2'] = "M1 29:00\n30:00";
     check( is_wp_error( Fisica_Horarios_Sheets::parse_parts( parts( $invalid ) ) ), 'invalid times rejected' );
+    $invalid = $values; $invalid['A4'] = "T1 07:40\n08:30";
+    check( is_wp_error( Fisica_Horarios_Sheets::parse_parts( parts( $invalid ) ) ), 'overlapping definitions of official slots reject the incomplete update' );
     $invalid = $values; $invalid['D3'] = 'Unconsumed information';
     check( is_wp_error( Fisica_Horarios_Sheets::parse_parts( parts( $invalid ) ) ), 'unexpected nonempty grid cells cannot be silently dropped' );
+    check( ! str_contains( Fisica_Horarios_Sheets::SOURCE, 'gid=' ), 'synchronization downloads one complete workbook instead of a single tab' );
+    $categories = [ '1º período', '1º período veteranos', '8º período', 'Eletivas-DFT', 'Eletivas-DEQ', 'Eng-1', 'Eng-4', 'Qui_Eng', 'Mat_Com', 'Geo_Oce_Bio' ];
+    $tabs = array_fill_keys( $categories, $separate );
+    $tabs['Sobre'] = []; $tabs['PPGF'] = []; $tabs['Quadro de salas'] = [];
+    $multi = Fisica_Horarios_Sheets::parse_parts( workbook_parts( $tabs ) );
+    check( ! is_wp_error( $multi ) && count( $multi['lessons'] ) === 30 && array_column( $multi['abas'], 'nome' ) === $categories, 'all requested categories discovered while reference and unrequested tabs are excluded' );
+    check( count( array_unique( array_column( $multi['lessons'], 'id' ) ) ) === 30, 'identical lesson fields and coordinates on different tabs never overwrite each other' );
+    $reversed = Fisica_Horarios_Sheets::parse_parts( workbook_parts( array_reverse( $tabs, true ) ) );
+    $expected_ids = array_column( $multi['lessons'], 'id' ); sort( $expected_ids );
+    $actual_ids = array_column( $reversed['lessons'], 'id' ); sort( $actual_ids );
+    check( $actual_ids === $expected_ids, 'reordering tabs preserves every occurrence identity' );
+    $fixture = zip_fixture( workbook_parts( $tabs ) ); $all = refresh();
+    check( count( $all['lessons'] ) === 30 && ! $all['stale'], 'complete workbook is cached in one atomic snapshot' );
+    foreach ( $categories as $category ) {
+        $edited = $tabs; $edited[$category]['C3'] = 'Professor alterado em ' . $category;
+        $fixture = zip_fixture( workbook_parts( $edited ) ); $next = refresh();
+        $selected = array_values( array_filter( $next['lessons'], fn( $l ) => $l['periodo'] === $category ) );
+        check( count( $next['lessons'] ) === 30 && $selected[0]['professor'] === 'Professor alterado em ' . $category && ! $next['stale'], 'automatic changes are read from category ' . $category );
+    }
+    $edited = $tabs;
+    $edited['Eng-1']['J4'] = 'Sala extra'; $edited['Eng-1']['K4'] = "Aula extra\nTurma 3"; $edited['Eng-1']['K5'] = 'Professor extra';
+    unset( $edited['Mat_Com']['D2'], $edited['Mat_Com']['E2'], $edited['Mat_Com']['E3'] );
+    $edited['Qui_Eng']['A2'] = "M1 07:10\n08:00";
+    $edited['Eletivas-nova'] = $separate;
+    $fixture = zip_fixture( workbook_parts( $edited ) ); $expanded = refresh();
+    check( count( $expanded['lessons'] ) === 33 && count( $expanded['abas'] ) === 11, 'inclusion, deletion and a newly added requested tab synchronize together' );
+    check( $expanded['slots_por_periodo']['Qui_Eng'][0]['inicio'] === '07:10' && $expanded['slots_por_periodo']['Eng-1'][0]['inicio'] === '07:00', 'each category retains its own source-defined time slots' );
+    $broken = workbook_parts( $edited ); $broken['xl/worksheets/sheet8.xml'] = '<worksheet>';
+    $fixture = zip_fixture( $broken ); $failed = refresh();
+    check( $failed['stale'] && $failed['lessons'] === $expanded['lessons'] && $failed['version'] === $expanded['version'], 'one incomplete requested tab cannot partially overwrite any cached category' );
+    $fixture = zip_fixture( workbook_parts( $edited ) );
+    check( ! refresh()['stale'], 'all-category synchronization recovers automatically after a failed tab' );
+    unset( $edited['Eng-4'] ); $fixture = zip_fixture( workbook_parts( $edited ) );
+    check( count( refresh()['lessons'] ) === 30, 'deleting a requested source tab removes only its own lessons' );
+    $invalid = workbook_parts( [ 'Sobre' => [] ] );
+    check( is_wp_error( Fisica_Horarios_Sheets::parse_parts( $invalid ) ), 'a workbook with no requested categories is a read failure rather than an empty timetable' );
+    foreach ( [ 'IME01-00508', 'QUI 01-03981' ] as $code ) {
+        $coded = $values; $coded['Y6'] = "Física\n(" . $code . ')';
+        check( Fisica_Horarios_Sheets::parse_parts( parts( $coded ) )['lessons'][0]['codigo'] === $code, 'catalog supports official non-FIS code ' . $code );
+    }
+    $coded = $values; $coded['C2'] = "Monografia\n(FIS 04-09754)\nTurma 1";
+    $explicit = Fisica_Horarios_Sheets::parse_parts( parts( $coded ) )['lessons'][0];
+    check( $explicit['codigo'] === 'FIS 04-09754' && $explicit['disciplina'] === 'Monografia' && $explicit['original'] === $coded['C2'], 'inline codes identify monographs without losing the original cell or confusing different codes' );
+    $coded['C2'] = "Física A\nFísica B\nTurma 1";
+    $coded['Y6'] = 'Física A (FIS 01-12345)'; $coded['Y7'] = 'Física B (FIS 01-67890)';
+    $shared = Fisica_Horarios_Sheets::parse_parts( parts( $coded ) );
+    check( count( $shared['lessons'] ) === 3 && $shared['lessons'][0]['codigo'] === 'FIS 01-12345 / FIS 01-67890', 'explicit multiline shared subject preserves both unambiguous catalog codes without duplicating occurrences' );
     if ( isset( $argv[1] ) ) {
-        $official = Fisica_Horarios_Sheets::parse_file( $argv[1] );
-        check( ! is_wp_error( $official ) && count( $official['lessons'] ) === 48, 'official export: 48 occurrences' );
-        $zip = new PclZip( $argv[1] );
-        $files = $zip->extract( PCLZIP_OPT_EXTRACT_AS_STRING );
-        $xmls = array_column( $files, 'content', 'filename' );
-        $strings = simplexml_load_string( $xmls['xl/sharedStrings.xml'] );
-        $texts = [];
-        foreach ( $strings->si as $si ) { $si->registerXPathNamespace( 's', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main' ); $texts[] = implode( '', array_map( 'strval', $si->xpath( './/s:t' ) ) ); }
-        $sheet = simplexml_load_string( $xmls['xl/worksheets/sheet1.xml'] );
-        $raw = [];
-        foreach ( $sheet->sheetData->row as $r ) { foreach ( $r->c as $c ) { $raw[(string)$c['r']] = (string)$c['t'] === 's' ? $texts[(int)$c->v] : (string)$c->v; } }
-        $verified = 0;
-        foreach ( $official['lessons'] as $l ) {
-            preg_match( '/([A-Z]+)(\d+)/', $l['origem'], $m );
-            $row = (int)$m[2]; $col = chr(ord($m[1])-1);
-            $sourceTitle = trim($raw[$l['origem']]);
-            $time = $raw['A'.$row]; preg_match_all('/\d{2}:\d{2}/', $time, $times);
-            check( $l['original'] === $sourceTitle && $l['sala'] === trim($raw[$col.$row]) && $l['professor'] === trim($raw[$m[1].($row+1)]) && $l['inicio'] === $times[0][0] && $l['fim'] === $times[0][1], 'official cells '.$l['origem'].' room/teacher/start/end/title' );
-            $expectedDay = intdiv(ord($m[1])-ord('C'),4);
-            check( $l['dia'] === $expectedDay && str_contains($sourceTitle, 'Turma '.$l['turma']) && $l['codigo'] !== '' && $l['data'] === '', 'official cells '.$l['origem'].' weekday/group/code/no invented date' );
-            $verified++;
-        }
-        check( $verified === 48 && count(array_unique(array_column($official['lessons'],'id'))) === 48, 'all official occurrences have distinct IDs and were individually checked' );
+        require __DIR__ . '/horarios-workbook.php';
+        verify_workbook( $argv[1], $argv[2] ?? null );
     }
     echo "TOTAL: ", $passed, " checks passed\n";
 } finally {
